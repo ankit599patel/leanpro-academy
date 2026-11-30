@@ -4,6 +4,9 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isAdmin() { return signedIn() && request.auth.token.email == 'ankit599patel@gmail.com' && request.auth.token.email_verified == true; }
     function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    function enrolled(cid) { return signedIn()
+                               && exists(/databases/$(database)/documents/access/$(request.auth.uid))
+                               && get(/databases/$(database)/documents/access/$(request.auth.uid)).data.courses[cid].status in ['active', 'completed']; }
 
     match /profiles/{uid}  { allow read, write: if isSelf(uid) || isAdmin(); }
     match /requests/{uid}  { allow read, write: if isSelf(uid) || isAdmin(); }
@@ -12,10 +15,17 @@ service cloud.firestore {
     match /certs/{no}      { allow read: if true; allow write: if isAdmin(); }
     match /config/{d}      { allow read: if true; allow write: if isAdmin(); }
     // course video and notes links: only the admin, or a student whose course is active or completed
-    match /lessons/{cid}   { allow read: if isAdmin() || (signedIn()
-                               && exists(/databases/$(database)/documents/access/$(request.auth.uid))
-                               && get(/databases/$(database)/documents/access/$(request.auth.uid)).data.courses[cid].status in ['active', 'completed']);
-                             allow write: if isAdmin(); }
+    match /lessons/{cid}   { allow read: if isAdmin() || enrolled(cid); allow write: if isAdmin(); }
+    // final exams: questions for enrolled students, answer keys only for the admin
+    match /exams/{cid}     { allow read: if isAdmin() || enrolled(cid); allow write: if isAdmin(); }
+    match /examkeys/{cid}  { allow read, write: if isAdmin(); }
+    match /attempts/{id}   { allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                               && enrolled(request.resource.data.cid)
+                               && !('status' in request.resource.data) && !('pct' in request.resource.data);
+                             allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+                             allow update, delete: if isAdmin(); }
+    // promo codes: a signed-in student may look up one code; only the admin can list or change them
+    match /promos/{code}   { allow get: if signedIn(); allow list, write: if isAdmin(); }
     match /content/{d}     { allow read: if true; allow write: if isAdmin(); }
     match /files/{id}      { allow read: if true; allow write: if isAdmin();
       match /chunks/{n}    { allow read: if signedIn(); allow write: if isAdmin(); } }

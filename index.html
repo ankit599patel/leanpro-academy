@@ -755,7 +755,7 @@ course=async function(id){const c=byId[id];if(!c){learning();return}const k=COUR
     return `<div class="mod"><span class="n">${String(i+1).padStart(2,'0')}</span><div><b>${esc(m)}</b><small>${sub}</small>${lsHtml}</div>${r}</div>`}).join('');
   let action;
   if(st==='completed')action=`<span class="pill ok">✓ Completed</span><button class="btn" type="button" id="certBtn">${ic('cert')}View certificate</button>`;
-  else if(st==='active')action=`<span class="pill ok">✓ You are enrolled</span><a class="btn sec" href="#dashboard">Go to My learning</a>`;
+  else if(st==='active')action=`<span class="pill ok">✓ You are enrolled</span><a class="btn" href="#exam-${id}">${ic('cert')}Final exam</a><a class="btn sec" href="#dashboard">Go to My learning</a>`;
   else if(st==='pending')action=`<span class="pill" style="background:color-mix(in srgb,var(--amber) 18%,transparent);color:#8A6200">Payment pending confirmation</span><p style="color:var(--muted);font-size:14px">Your course unlocks as soon as payment is confirmed.</p>`;
   else action=`<button class="btn" style="width:100%" type="button" id="enrolBtn">${ic('play')}Enrol now</button>`;
   view.innerHTML=`<section class="dark pagehead"><div class="wrap"><div><button class="crumb" type="button" onclick="location.hash='learning'">← All courses</button><br><span class="eyebrow">${ic(k)}${c.code} · ${c.level}</span><h1>${esc(c.name)}</h1><p>${esc(c.d)}</p></div>${bigIcon(k)}</div></section>
@@ -769,11 +769,16 @@ function enrol(id){
   if(!loggedIn()){auth('signup',()=>enrol(id));return}
   const c=byId[id];const p=config.prices[id];
   openModal(`<div class="mhead"><span class="tico">${ic(COURSE_IC[id])}</span><div><h2>Enrol: ${esc(c.name)}</h2><p class="lead">Course fee: <b>${p?inr(p):'shared by our team after you submit'}</b></p></div></div>
+   <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:0 0 12px"><label style="display:grid;gap:4px;font-weight:600;font-size:14px;flex:1;min-width:180px">Promo code (optional)<input id="pcode" placeholder="Enter code" style="text-transform:uppercase"></label><button class="btn sec sm" type="button" id="papply">Apply</button></div><p id="pmsg" style="font-size:14px;margin:-4px 0 12px"></p>
    <p class="note">Online card / UPI payment is being set up. For now, submit your enrolment and our team will contact you on <b>${esc(profile.mobile||profile.email)}</b> with payment details. The course unlocks in “My learning” as soon as payment is confirmed.</p>
    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="cf2" type="button">Submit enrolment</button><button class="btn sec" type="button" id="cx">Cancel</button></div>`);
-  $('#cx').onclick=closeModal;
+  $('#cx').onclick=closeModal;let promo=null;
+  $('#papply').onclick=async()=>{const m=$('#pmsg');m.style.color='var(--muted)';m.textContent='Checking…';const r=await checkPromo($('#pcode').value,id,p);
+    if(r.err){promo=null;m.style.color='var(--red)';m.textContent=r.err;return}promo=r;m.style.color='var(--ok)';
+    m.innerHTML=`✓ Code <b>${esc(r.code)}</b> applied: ${esc(r.label)}.`+(p?` New fee: <b>${r.final===0?'Free':inr(r.final)}</b> (was ${inr(p)}).`:' Our team will apply it to your fee.');};
   $('#cf2').onclick=async()=>{const b=$('#cf2');b.disabled=true;
-    const nreq={...requests,[id]:{requestedAt:new Date().toISOString(),price:p||null}};
+    if(!promo&&$('#pcode').value.trim()){const r=await checkPromo($('#pcode').value,id,p);if(r.err){b.disabled=false;$('#pmsg').style.color='var(--red)';$('#pmsg').textContent=r.err+' Remove it or try another code.';return}promo=r}
+    const nreq={...requests,[id]:{requestedAt:new Date().toISOString(),price:p||null,...(promo?{promo:promo.code,finalPrice:promo.final}:{})}};
     const rec={name:profile.name,email:profile.email,mobile:profile.mobile||'',org:profile.org||'',courses:nreq,updatedAt:new Date().toISOString()};
     try{await setDoc('requests/'+uid,rec);requests=nreq}catch(e){b.disabled=false;toast('Could not submit. Please try again.');return}
     closeModal();toast('Enrolment submitted. We will contact you with payment details.');route(true);};
@@ -853,12 +858,12 @@ async function admin(){nav('admin');
     rows.sort((a,b)=>(b.q.requestedAt||'').localeCompare(a.q.requestedAt||''));
     ab.innerHTML=`<p class="note">When a student pays, click <b>Confirm payment</b> to unlock the course. After they finish, click <b>Issue certificate</b>; it appears in their account and can be verified by number.</p>
      <div class="tblw"><table><thead><tr><th>Student</th><th>Contact</th><th>Course</th><th>Requested</th><th>Status</th><th>Action</th></tr></thead><tbody>
-     ${rows.map((x,i)=>`<tr><td><b>${esc(x.r.name)}</b><br><small>${esc(x.r.org||'')}</small></td><td>${esc(x.r.email)}<br>${esc(x.r.mobile)}</td><td>${esc(byId[x.cid].name)}</td><td>${x.q.requestedAt?fmtDate(x.q.requestedAt):''}</td>
+     ${rows.map((x,i)=>`<tr><td><b>${esc(x.r.name)}</b><br><small>${esc(x.r.org||'')}</small></td><td>${esc(x.r.email)}<br>${esc(x.r.mobile)}</td><td>${esc(byId[x.cid].name)}</td><td>${x.q.requestedAt?fmtDate(x.q.requestedAt):''}${x.q.promo?`<br><small>Code <b>${esc(x.q.promo)}</b> · collect ${x.q.finalPrice===0?'nothing (free)':x.q.finalPrice!=null?inr(x.q.finalPrice):'as per code'}</small>`:x.q.price?`<br><small>Fee ${inr(x.q.price)}</small>`:''}</td>
       <td>${x.st==='completed'?'<span class="pill ok">Completed</span>':x.st==='active'?'<span class="pill ok">Active</span>':'<span class="pill">Payment pending</span>'}</td>
       <td>${x.st==='pending'?`<button class="btn sm" data-pay="${i}">Confirm payment</button>`:x.st==='active'?`<button class="btn sm" data-done="${i}">Issue certificate</button>`:`<button class="btn sec sm" data-mail="${i}">Email text</button>`}</td></tr>`).join('')||'<tr><td colspan="6" style="color:var(--muted)">No enrolments yet. They appear here when students enrol.</td></tr>'}
      </tbody></table></div>`;
     const upd=async(x,patch)=>{const cur=accBy[x.u]||{courses:{}};const courses={...(cur.courses||{}),[x.cid]:{...(cur.courses||{})[x.cid],...patch}};await setDoc('access/'+x.u,{name:x.r.name,email:x.r.email,courses,updatedAt:new Date().toISOString()});};
-    ab.querySelectorAll('[data-pay]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await upd(rows[b.dataset.pay],{status:'active',activatedAt:new Date().toISOString()});toast('Payment confirmed. Course unlocked.');admin()}catch(e){b.disabled=false;toast('Could not update. Try again.')}});
+    ab.querySelectorAll('[data-pay]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const xr=rows[b.dataset.pay];await upd(xr,{status:'active',activatedAt:new Date().toISOString()});if(xr.q.promo){try{const pr=await getDoc('promos/'+xr.q.promo);if(pr)await setDoc('promos/'+xr.q.promo,{used:(pr.used||0)+1},true)}catch(e){}}toast('Payment confirmed. Course unlocked.');admin()}catch(e){b.disabled=false;toast('Could not update. Try again.')}});
     ab.querySelectorAll('[data-done]').forEach(b=>b.onclick=async()=>{b.disabled=true;const x=rows[b.dataset.done];const no='LPA-'+new Date().getFullYear()+'-'+Math.random().toString(36).slice(2,7).toUpperCase();const at=new Date().toISOString();
       try{await upd(x,{status:'completed',completedAt:at,certNo:no,name:x.r.name});await setDoc('certs/'+no,{name:x.r.name,course:byId[x.cid].name,completedAt:at});toast('Certificate '+no+' issued.');admin()}catch(e){b.disabled=false;toast('Could not issue. Try again.')}});
     ab.querySelectorAll('[data-mail]').forEach(b=>b.onclick=()=>{const x=rows[b.dataset.mail];const a=accBy[x.u]?.courses?.[x.cid]||{};
@@ -1040,7 +1045,7 @@ admin=async function(){
     return}
   await _admin();if(isAdmin)renderAdminTabs();};
 function renderAdminTabs(){const at=$('#at');if(!at)return;
-  const all=[['visits','Visitors','eye'],['enrol','Enrolments','play'],['students','Students','users'],['inq','Messages','mail'],['fees','Fees & lectures','cert'],...CMS_TABS];
+  const all=[['visits','Visitors','eye'],['enrol','Enrolments','play'],['students','Students','users'],['inq','Messages','mail'],['fees','Fees & lectures','cert'],...CMS_TABS,...EX_TABS];
   at.innerHTML=all.map(([k,l,i])=>`<button type="button" data-t="${k}" class="${k===adminTab?'on':''}">${ic(i)}${l}</button>`).join('');
   at.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{adminTab=b.dataset.t;admin()});}
 const CMS={
@@ -1099,11 +1104,158 @@ async function certAdmin(ab){const s=await getDoc('private/signature');SIGNATURE
     img.src=URL.createObjectURL(f)};
   $('#sgx')&&($('#sgx').onclick=async()=>{try{await fs.doc('private/signature').delete();SIGNATURE=null;toast('Signature removed');certAdmin(ab)}catch(x){toast('Could not remove')}});}
 
+/* ===== final exam, question bank and promo codes ===== */
+const EX_DEF={count:25,minutes:30,pass:70,perMod:3};
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+async function myAttempts(cid){if(!fs||!uid)return [];try{const s=await fs.collection('attempts').where('uid','==',uid).get();return s.docs.map(d=>({id:d.id,...d.data()})).filter(a=>a.cid===cid).sort((a,b)=>(b.submittedAt||'').localeCompare(a.submittedAt||''))}catch(e){return []}}
+let EXAM_RUN=null;
+async function examPage(id){const c=byId[id];if(!c){learning();return}
+  const head=pageHead('Final exam','cert',esc(c.name)+': final exam',`${c.code} · answer the questions and submit before the time ends.`,bigIcon('cert'));
+  const box=h=>{view.innerHTML=head+`<section class="blk"><div class="wrap" style="max-width:860px">${h}</div></section>`};
+  if(!loggedIn()){box(`<div class="box"><p>Please log in to take the exam.</p><button class="btn" id="xl" type="button">${ic('users')}Log in</button></div>`);$('#xl').onclick=()=>auth('login',()=>examPage(id));return}
+  const st=status(id);
+  if(st!=='active'&&st!=='completed'){box(`<div class="box"><p>The final exam opens after you enrol and your course is unlocked.</p><a class="btn" href="#course-${id}">Back to the course</a></div>`);return}
+  box('<p style="color:var(--muted)">Loading…</p>');
+  const ex=await getDoc('exams/'+id);
+  if(!ex||!(ex.questions||[]).length){box(`<div class="box"><p>The exam for this course is not available yet. Please check again soon.</p><a class="btn sec" href="#course-${id}">Back to the course</a></div>`);return}
+  const cfg={...EX_DEF,...ex};const atts=await myAttempts(id);const last=atts[0];
+  if(st==='completed'||(last&&last.status==='passed')){box(`<div class="box"><span class="pill ok">✓ Passed</span><h3 style="margin-top:10px">Well done! You have passed this exam${last&&last.pct!=null?` with ${last.pct}%`:''}.</h3><p style="color:var(--muted);margin:8px 0 14px">${st==='completed'?'Your certificate is ready.':'Your certificate will appear in your account shortly.'}</p><a class="btn" href="#course-${id}">${ic('cert')}Go to the course</a></div>`);return}
+  if(last&&!last.status){box(`<div class="box"><span class="pill">Submitted</span><h3 style="margin-top:10px">Your exam was submitted on ${fmtDate(last.submittedAt)}.</h3><p style="color:var(--muted);margin-top:8px">Your result will be shared within 24 hours. If you pass, your certificate appears in your account.</p><a class="btn sec" href="#course-${id}" style="margin-top:14px">Back to the course</a></div>`);return}
+  if(last&&last.status==='failed'){const next=new Date(new Date(last.submittedAt).getTime()+24*3600e3);
+    if(next>new Date()){box(`<div class="box"><span class="pill" style="background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--red)">Not passed${last.pct!=null?` · ${last.pct}%`:''}</span><h3 style="margin-top:10px">You can try again after ${next.toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}.</h3><p style="color:var(--muted);margin-top:8px">Use the time to revise the lessons and the notes. You will get a new set of questions.</p><a class="btn sec" href="#course-${id}" style="margin-top:14px">Back to the course</a></div>`);return}}
+  const n=Math.min(cfg.count,ex.questions.length);
+  box(`<div class="box"><h3>Before you start</h3><ul style="margin:12px 0 16px;padding-left:20px;display:flex;flex-direction:column;gap:6px">
+    <li><b>${n} questions</b>, multiple choice, one correct answer each</li><li><b>${cfg.minutes} minutes</b>. The exam submits itself when the time ends</li>
+    <li>Pass mark: <b>${cfg.pass}%</b></li><li>Questions are chosen at random from all modules. Each attempt gets a new set</li>
+    <li>Do not refresh or close the page during the exam, or your answers will be lost</li><li>If you do not pass, you can try again after 24 hours</li></ul>
+    <button class="btn" id="xs" type="button">${ic('play')}Start the exam</button></div>`);
+  $('#xs').onclick=()=>runExam(id,ex,cfg,n);}
+function pickQuestions(qs,n,perMod){const by={};qs.forEach(q=>{(by[q.mod||0]=by[q.mod||0]||[]).push(q)});
+  let picked=[];Object.values(by).forEach(arr=>{picked.push(...shuffle(arr).slice(0,Math.min(perMod,arr.length)))});
+  picked=shuffle(picked).slice(0,n);const ids=new Set(picked.map(q=>q.id));picked.push(...shuffle(qs.filter(q=>!ids.has(q.id))).slice(0,n-picked.length));return shuffle(picked)}
+function runExam(id,ex,cfg,n){const c=byId[id];const qs=pickQuestions(ex.questions,n,cfg.perMod);
+  const run={id,qs:qs.map(q=>({q,perm:shuffle([0,1,2,3].filter(i=>q.opts[i]!=null&&q.opts[i]!==''))})),ans:{},start:new Date(),end:Date.now()+cfg.minutes*60e3,done:false};EXAM_RUN=run;
+  view.innerHTML=`<section class="blk"><div class="wrap" style="max-width:860px">
+   <div class="box" style="position:sticky;top:76px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><b>${esc(c.code)} final exam</b><span id="xa" style="color:var(--muted)">0 / ${n} answered</span><span id="xt" style="font:800 22px var(--head)">--:--</span></div>
+   <form id="xf" style="display:flex;flex-direction:column;gap:14px;margin-top:16px">${run.qs.map((x,i)=>`<div class="box"><p style="font-weight:700">${i+1}. ${esc(x.q.q)}</p><div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">${x.perm.map((o,j)=>`<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:10px"><input type="radio" name="q${i}" value="${o}" style="margin-top:4px;width:auto"><span><b>${'ABCD'[j]}.</b> ${esc(x.q.opts[o])}</span></label>`).join('')}</div></div>`).join('')}
+   <button class="btn" type="submit">${ic('cert')}Submit exam</button></form></div></section>`;
+  window.scrollTo(0,0);
+  $('#xf').onchange=e=>{const m=e.target.name&&e.target.name.match(/^q(\d+)$/);if(m){run.ans[m[1]]=Number(e.target.value);$('#xa').textContent=Object.keys(run.ans).length+' / '+n+' answered'}};
+  const tick=()=>{if(run.done||EXAM_RUN!==run)return;const s=Math.max(0,Math.round((run.end-Date.now())/1000));const t=$('#xt');if(!t){return}t.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');if(s<=60)t.style.color='var(--red)';if(s<=0){submitExam(run,true);return}setTimeout(tick,500)};tick();
+  $('#xf').onsubmit=e=>{e.preventDefault();const left=n-Object.keys(run.ans).length;
+    if(left>0){openModal(`<h2>Submit now?</h2><p class="lead">You have <b>${left}</b> unanswered question${left>1?'s':''}. Unanswered questions count as wrong.</p><div style="display:flex;gap:10px;margin-top:12px"><button class="btn" id="xy" type="button">Submit</button><button class="btn sec" id="xn" type="button">Keep answering</button></div>`);$('#xn').onclick=closeModal;$('#xy').onclick=()=>{closeModal();submitExam(run)}}
+    else submitExam(run)};}
+async function submitExam(run,timeUp){if(run.done)return;run.done=true;const now=new Date();
+  const rec={uid,cid:run.id,name:profile.name||'',email:profile.email||'',startedAt:run.start.toISOString(),submittedAt:now.toISOString(),qids:run.qs.map(x=>x.q.id),answers:run.qs.map((x,i)=>run.ans[i]!=null?run.ans[i]:-1),timeUp:!!timeUp};
+  view.innerHTML=`<section class="blk"><div class="wrap" style="max-width:860px"><div class="box"><p>Submitting…</p></div></div></section>`;
+  try{await setDoc('attempts/'+uid+'_'+run.id+'_'+now.getTime(),rec);
+    view.innerHTML=`<section class="blk"><div class="wrap" style="max-width:860px"><div class="box"><span class="pill ok">✓ Submitted</span><h3 style="margin-top:10px">${timeUp?'Time is up. ':''}Thank you! Your exam has been submitted.</h3><p style="color:var(--muted);margin-top:8px">Your result will be shared within 24 hours. If you pass, your certificate appears in your account.</p><a class="btn sec" href="#course-${run.id}" style="margin-top:14px">Back to the course</a></div></div></section>`}
+  catch(e){run.done=false;view.innerHTML=`<section class="blk"><div class="wrap" style="max-width:860px"><div class="box"><p style="color:var(--red)">Could not submit. Please check your internet and try again.</p><button class="btn" id="xr" type="button">Try again</button></div></div></section>`;$('#xr').onclick=()=>submitExam(run,timeUp)}}
+
+/* promo code check, used at enrolment */
+async function checkPromo(code,cid,price){code=String(code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!code)return {err:'Enter a code.'};
+  const p=await getDoc('promos/'+code);if(!p||p.active===false)return {err:'This code is not valid.'};
+  if(p.expires&&new Date(p.expires+'T23:59:59')<new Date())return {err:'This code has expired.'};
+  if(p.course&&p.course!=='all'&&p.course!==cid)return {err:'This code is not valid for this course.'};
+  if(p.max&&(p.used||0)>=p.max)return {err:'This code has reached its limit.'};
+  let fin=price||null;if(price){fin=p.type==='amt'?Math.max(0,price-Number(p.value||0)):Math.max(0,Math.round(price*(1-Number(p.value||0)/100)))}
+  return {code,promo:p,final:fin,label:p.type==='amt'?inr(Number(p.value||0))+' off':Number(p.value||0)+'% off'}}
+
+/* admin: exams, questions and promo codes */
+const EX_TABS=[['exams','Exam results','cert'],['questions','Exam questions','doc'],['promos','Promo codes','star']];
+const _adminEx=admin;
+admin=async function(){
+  if(EX_TABS.some(t=>t[0]===adminTab)){if(!isAdmin){_adminEx();return}
+    view.innerHTML=pageHead('Admin','shield','Academy administration','Visible only to you as the owner.',bigIcon('layers'))+`<section class="blk"><div class="wrap"><div class="tabs" id="at"></div><div id="ab"><p style="color:var(--muted)">Loading…</p></div></div></section>`;
+    renderAdminTabs();nav('admin');const ab=$('#ab');
+    if(adminTab==='exams')examsAdmin(ab);if(adminTab==='questions')questionsAdmin(ab);if(adminTab==='promos')promosAdmin(ab);return}
+  await _adminEx();};
+async function examsAdmin(ab){const atts=await listCol('attempts');atts.sort((a,b)=>(b.submittedAt||'').localeCompare(a.submittedAt||''));
+  const cids=[...new Set(atts.map(a=>a.cid))];const K={},E={};await Promise.all(cids.map(async c=>{K[c]=((await getDoc('examkeys/'+c))||{}).keys||{};E[c]={...EX_DEF,...((await getDoc('exams/'+c))||{})}}));
+  const score=a=>{const k=K[a.cid]||{};let ok=0;(a.qids||[]).forEach((q,i)=>{if(k[q]!=null&&a.answers[i]===k[q])ok++});const n=(a.qids||[]).length||1;return {ok,n,pct:Math.round(100*ok/n)}};
+  ab.innerHTML=`<p class="note">Scores are calculated automatically from your answer key. Click <b>Pass &amp; issue certificate</b> to complete the course and create the certificate, or <b>Mark not passed</b> so the student can retry after 24 hours.</p>
+   <div class="tblw"><table><thead><tr><th>Submitted</th><th>Student</th><th>Course</th><th>Score</th><th>Status</th><th>Action</th></tr></thead><tbody>
+   ${atts.map((a,i)=>{const s=score(a);const pass=s.pct>=(E[a.cid]?.pass||70);return `<tr><td>${fmtDate(a.submittedAt)}${a.timeUp?'<br><small>time up</small>':''}</td><td><b>${esc(a.name)}</b><br><small>${esc(a.email)}</small></td><td>${esc(byId[a.cid]?.name||a.cid)}</td>
+    <td><b style="color:${pass?'var(--ok)':'var(--red)'}">${s.ok}/${s.n} · ${s.pct}%</b></td>
+    <td>${a.status==='passed'?'<span class="pill ok">Passed</span>':a.status==='failed'?'<span class="pill">Not passed</span>':'<span class="pill">Waiting</span>'}</td>
+    <td>${a.status?'':`${pass?`<button class="btn sm" data-xp="${i}">Pass &amp; issue certificate</button>`:''} <button class="btn sec sm" data-xf="${i}">Mark not passed</button>`}</td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--muted)">No exams submitted yet.</td></tr>'}
+   </tbody></table></div>`;
+  ab.querySelectorAll('[data-xf]').forEach(b=>b.onclick=async()=>{b.disabled=true;const a=atts[b.dataset.xf];const s=score(a);try{await setDoc('attempts/'+a.id,{status:'failed',ok:s.ok,pct:s.pct,gradedAt:new Date().toISOString()},true);toast('Marked as not passed.');adminTab='exams';admin()}catch(e){b.disabled=false;toast('Could not save. Try again.')}});
+  ab.querySelectorAll('[data-xp]').forEach(b=>b.onclick=async()=>{b.disabled=true;const a=atts[b.dataset.xp];const s=score(a);const at=new Date().toISOString();const no='LPA-'+new Date().getFullYear()+'-'+Math.random().toString(36).slice(2,7).toUpperCase();
+    try{const cur=(await getDoc('access/'+a.uid))||{courses:{}};const courses={...(cur.courses||{}),[a.cid]:{...((cur.courses||{})[a.cid]||{}),status:'completed',completedAt:at,certNo:no,name:a.name}};
+      await setDoc('access/'+a.uid,{...cur,courses,updatedAt:at});await setDoc('certs/'+no,{name:a.name,course:byId[a.cid].name,completedAt:at});
+      await setDoc('attempts/'+a.id,{status:'passed',ok:s.ok,pct:s.pct,gradedAt:at,certNo:no},true);toast('Passed. Certificate '+no+' issued.');adminTab='exams';admin()}catch(e){b.disabled=false;toast('Could not issue. Try again.')}});}
+let QCID='lean';
+async function questionsAdmin(ab){const c=byId[QCID];const ex=(await getDoc('exams/'+QCID))||{};const keys=((await getDoc('examkeys/'+QCID))||{}).keys||{};
+  let qs=(ex.questions||[]).map(q=>({...q,a:keys[q.id]}));const cfg={...EX_DEF,...ex};
+  const save=async()=>{await setDoc('exams/'+QCID,{questions:qs.map(({a,...q})=>q),count:Number($('#xc').value)||EX_DEF.count,minutes:Number($('#xm').value)||EX_DEF.minutes,pass:Number($('#xp').value)||EX_DEF.pass,perMod:Number($('#xpm').value)||0,updatedAt:new Date().toISOString()});
+    await setDoc('examkeys/'+QCID,{keys:Object.fromEntries(qs.map(q=>[q.id,q.a])),updatedAt:new Date().toISOString()})};
+  const mods=c.mods;
+  ab.innerHTML=`<div class="box" style="margin-bottom:14px"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+     <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Course<select id="xcid">${COURSES.map(x=>`<option value="${x.id}" ${x.id===QCID?'selected':''}>${x.code} · ${esc(x.name)}</option>`).join('')}</select></label>
+     <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Questions per exam<input id="xc" type="number" min="1" value="${cfg.count}" style="width:110px"></label>
+     <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Minutes<input id="xm" type="number" min="1" value="${cfg.minutes}" style="width:90px"></label>
+     <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Pass %<input id="xp" type="number" min="1" max="100" value="${cfg.pass}" style="width:90px"></label>
+     <label style="display:grid;gap:4px;font-weight:600;font-size:14px">At least per module<input id="xpm" type="number" min="0" value="${cfg.perMod}" style="width:110px"></label>
+     <button class="btn sm" id="xsv" type="button">Save settings</button></div>
+     <p style="color:var(--muted);font-size:14px;margin-top:10px">Bank: <b>${qs.length}</b> questions. Each student gets ${cfg.count} random questions, with options shuffled. Answers are visible only to you.</p></div>
+   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"><button class="btn sm" id="xadd" type="button">+ Add a question</button><button class="btn sec sm" id="xbulk" type="button">Paste many from Excel</button></div>
+   <div class="tblw"><table><thead><tr><th>#</th><th>Module</th><th>Question</th><th>Answer</th><th></th></tr></thead><tbody>
+   ${qs.map((q,i)=>`<tr><td>${i+1}</td><td>${q.mod||''}</td><td style="max-width:560px">${esc(q.q)}<br><small style="color:var(--muted)">${q.opts.map((o,j)=>'ABCD'[j]+'. '+esc(o)).join(' · ')}</small></td><td><b>${q.a!=null?'ABCD'[q.a]:'?'}</b></td><td style="white-space:nowrap"><button class="btn sec sm" data-qe="${i}">Edit</button> <button class="btn sec sm" data-qd="${i}">Delete</button></td></tr>`).join('')||'<tr><td colspan="5" style="color:var(--muted)">No questions yet.</td></tr>'}
+   </tbody></table></div>`;
+  const refresh=()=>questionsAdmin(ab);
+  $('#xcid').onchange=e=>{QCID=e.target.value;refresh()};
+  $('#xsv').onclick=async()=>{try{await save();toast('Saved');refresh()}catch(e){toast('Could not save. Try again.')}};
+  const edit=i=>{const q=i==null?{id:'q'+Date.now().toString(36),q:'',opts:['','','',''],a:0,mod:1}:qs[i];
+    openModal(`<h2>${i==null?'Add':'Edit'} question</h2><div class="form" style="display:grid;gap:10px">
+      <label>Question<textarea id="eq" style="min-height:80px">${esc(q.q)}</textarea></label>
+      ${[0,1,2,3].map(j=>`<label style="display:flex;gap:8px;align-items:center"><input type="radio" name="ea" value="${j}" ${q.a===j?'checked':''} style="width:auto"> <b>${'ABCD'[j]}</b><input id="eo${j}" value="${esc(q.opts[j]||'')}" placeholder="Option ${'ABCD'[j]}"></label>`).join('')}
+      <p style="font-size:13px;color:var(--muted)">Select the radio button next to the correct answer.</p>
+      <label>Module<select id="em">${mods.map((m,j)=>`<option value="${j+1}" ${q.mod===j+1?'selected':''}>${j+1}. ${esc(m)}</option>`).join('')}</select></label></div>
+      <div style="display:flex;gap:10px;margin-top:12px"><button class="btn" id="es" type="button">Save question</button><button class="btn sec" id="ec" type="button">Cancel</button></div>`,true);
+    $('#ec').onclick=closeModal;
+    $('#es').onclick=async()=>{const nq={id:q.id,q:$('#eq').value.trim(),opts:[0,1,2,3].map(j=>$('#eo'+j).value.trim()),a:Number((mcard.querySelector('input[name=ea]:checked')||{}).value),mod:Number($('#em').value)};
+      if(!nq.q||nq.opts.filter(Boolean).length<2||isNaN(nq.a)||!nq.opts[nq.a]){toast('Fill the question, at least two options, and choose the correct answer.');return}
+      if(i==null)qs.push(nq);else qs[i]=nq;try{await save();closeModal();toast('Saved');refresh()}catch(e){toast('Could not save. Try again.')}};};
+  $('#xadd').onclick=()=>edit(null);
+  ab.querySelectorAll('[data-qe]').forEach(b=>b.onclick=()=>edit(Number(b.dataset.qe)));
+  ab.querySelectorAll('[data-qd]').forEach(b=>b.onclick=async()=>{if(!confirmDel())return;qs.splice(Number(b.dataset.qd),1);try{await save();toast('Deleted');refresh()}catch(e){toast('Could not save. Try again.')}});
+  $('#xbulk').onclick=()=>{openModal(`<h2>Paste questions from Excel</h2><p class="lead">In Excel, keep 7 columns in this order: <b>Question · A · B · C · D · Correct (A/B/C/D) · Module number</b>. Select the rows (without the heading), copy, and paste below.</p>
+     <textarea id="bt" style="min-height:220px" placeholder="What does Lean mainly remove?	Variation	Waste	People	Machines	B	1"></textarea>
+     <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px"><input type="checkbox" id="brep" style="width:auto"> Replace all existing questions for this course</label>
+     <div style="display:flex;gap:10px;margin-top:12px"><button class="btn" id="bi" type="button">Add questions</button><button class="btn sec" id="bc" type="button">Cancel</button></div>`,true);
+    $('#bc').onclick=closeModal;
+    $('#bi').onclick=async()=>{const rows=$('#bt').value.split(/\r?\n/).map(r=>r.split('\t').map(x=>x.trim())).filter(r=>r.length>=7&&r[0]);const bad=[];const add=[];
+      rows.forEach((r,k)=>{const a='ABCD'.indexOf((r[5]||'').toUpperCase());const mod=parseInt(r[6],10);if(a<0||!r[1+a]||!(mod>=1&&mod<=mods.length)){bad.push(k+1);return}add.push({id:'q'+Date.now().toString(36)+k,q:r[0],opts:[r[1],r[2],r[3],r[4]],a,mod})});
+      if(!add.length){toast('No valid rows found. Check the 7 columns.');return}
+      if($('#brep').checked)qs=[];qs.push(...add);try{await save();closeModal();toast(add.length+' questions added'+(bad.length?' · skipped rows: '+bad.join(', '):''));refresh()}catch(e){toast('Could not save. Try again.')}};};}
+function confirmDel(){return window.confirm('Delete this question?')}
+async function promosAdmin(ab){const ps=await listCol('promos');ps.sort((a,b)=>(a.id||'').localeCompare(b.id||''));
+  ab.innerHTML=`<p class="note">Create discount codes for students. They enter the code when they enrol and see the new fee. The code and the fee to collect are shown in <b>Enrolments</b>. Usage is counted when you confirm payment.</p>
+   <div class="box" style="margin-bottom:14px"><h3 style="font-size:17px">New code</h3><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:10px">
+    <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Code<input id="pc" placeholder="LEAN50" style="width:140px;text-transform:uppercase"></label>
+    <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Type<select id="pt"><option value="pct">% off</option><option value="amt">₹ off</option></select></label>
+    <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Value<input id="pv" type="number" min="0" placeholder="50" style="width:100px"></label>
+    <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Course<select id="pco"><option value="all">All courses</option>${COURSES.map(x=>`<option value="${x.id}">${x.code}</option>`).join('')}</select></label>
+    <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Max uses (0 = no limit)<input id="pm" type="number" min="0" value="0" style="width:120px"></label>
+    <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Valid until<input id="pe" type="date"></label>
+    <button class="btn sm" id="ps" type="button">Create code</button></div><p style="font-size:13px;color:var(--muted);margin-top:8px">Tip: 100% off makes the course free for that student. You still confirm the enrolment in Enrolments.</p></div>
+   <div class="tblw"><table><thead><tr><th>Code</th><th>Discount</th><th>Course</th><th>Used</th><th>Valid until</th><th>Status</th><th></th></tr></thead><tbody>
+   ${ps.map((p,i)=>`<tr><td><b>${esc(p.id)}</b></td><td>${p.type==='amt'?inr(Number(p.value||0))+' off':Number(p.value||0)+'% off'}</td><td>${p.course&&p.course!=='all'?esc(byId[p.course]?.code||p.course):'All'}</td><td>${p.used||0}${p.max?' / '+p.max:''}</td><td>${p.expires?fmtDate(p.expires):'No end date'}</td>
+    <td>${p.active===false?'<span class="pill">Off</span>':'<span class="pill ok">Active</span>'}</td><td style="white-space:nowrap"><button class="btn sec sm" data-pt="${i}">${p.active===false?'Turn on':'Turn off'}</button></td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--muted)">No codes yet.</td></tr>'}
+   </tbody></table></div>`;
+  $('#ps').onclick=async()=>{const code=$('#pc').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');const v=Number($('#pv').value);
+    if(!code||!(v>0)){toast('Enter a code and a value.');return}if($('#pt').value==='pct'&&v>100){toast('Percent cannot be more than 100.');return}
+    if(ps.some(p=>p.id===code)){toast('This code already exists.');return}
+    try{await setDoc('promos/'+code,{type:$('#pt').value,value:v,course:$('#pco').value,max:Number($('#pm').value)||0,used:0,expires:$('#pe').value||'',active:true,createdAt:new Date().toISOString()});toast('Code '+code+' created');promosAdmin(ab)}catch(e){toast('Could not save. Try again.')}};
+  ab.querySelectorAll('[data-pt]').forEach(b=>b.onclick=async()=>{const p=ps[b.dataset.pt];try{await setDoc('promos/'+p.id,{active:p.active===false},true);promosAdmin(ab)}catch(e){toast('Could not save. Try again.')}});}
+
 /* routes */
 routes.resources=()=>resources();routes['resources-templates']=()=>resources('templates');
 const _route=route;
 route=function(keep){const h=(location.hash||'#home').slice(1);
   if(h.startsWith('article-')){cur='resources';$('#menu').classList.remove('open');article(h.slice(8));if(keep!==true)window.scrollTo(0,0);return}
+  if(h.startsWith('exam-')){cur='learning';$('#menu').classList.remove('open');nav('learning');examPage(h.slice(5));window.scrollTo(0,0);return}
   if(h.startsWith('verify-')){cur='verify';$('#menu').classList.remove('open');verify(h.slice(7));if(keep!==true)window.scrollTo(0,0);return}
   routes.admin=admin;routes['certificate-check']=()=>verify();return _route(keep)};
 removeEventListener('hashchange',_route);addEventListener('hashchange',()=>route());
