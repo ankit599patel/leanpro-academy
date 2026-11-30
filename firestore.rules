@@ -11,6 +11,11 @@ service cloud.firestore {
     match /inquiries/{id}  { allow create: if true; allow read, update, delete: if isAdmin(); }
     match /certs/{no}      { allow read: if true; allow write: if isAdmin(); }
     match /config/{d}      { allow read: if true; allow write: if isAdmin(); }
+    // course video and notes links: only the admin, or a student whose course is active or completed
+    match /lessons/{cid}   { allow read: if isAdmin() || (signedIn()
+                               && exists(/databases/$(database)/documents/access/$(request.auth.uid))
+                               && get(/databases/$(database)/documents/access/$(request.auth.uid)).data.courses[cid].status in ['active', 'completed']);
+                             allow write: if isAdmin(); }
     match /content/{d}     { allow read: if true; allow write: if isAdmin(); }
     match /files/{id}      { allow read: if true; allow write: if isAdmin();
       match /chunks/{n}    { allow read: if signedIn(); allow write: if isAdmin(); } }
